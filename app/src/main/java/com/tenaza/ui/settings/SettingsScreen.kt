@@ -27,7 +27,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,16 +51,14 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
-/**
- * Pantalla de ajustes con estado de conexión, notificaciones,
- * desemparejamiento y versión.
- */
 @Composable
 fun SettingsScreen(
     connectionViewModel: ConnectionViewModel = koinViewModel()
 ) {
     val connectionState by connectionViewModel.connectionState.collectAsStateWithLifecycle()
     val gatewayVersion by connectionViewModel.gatewayVersion.collectAsStateWithLifecycle()
+    val negotiatedProtocol by connectionViewModel.negotiatedProtocol.collectAsStateWithLifecycle()
+    val grantedScopes by connectionViewModel.grantedScopes.collectAsStateWithLifecycle()
     val credentialStore: CredentialStore = koinInject()
     val keyStoreManager: KeyStoreManager = koinInject()
     val ed25519KeyManager: Ed25519KeyManager = koinInject()
@@ -71,19 +68,13 @@ fun SettingsScreen(
 
     var showUnpairDialog by remember { mutableStateOf(false) }
 
-    // Estado de notificaciones desde DataStore
     val notificationsEnabled by appPreferences.getNotificationsEnabled()
         .collectAsStateWithLifecycle(initialValue = true)
-
-    // Estado del modo de tema desde DataStore
     val themeMode by appPreferences.getThemeMode()
         .collectAsStateWithLifecycle(initialValue = "system")
-
-    // Estado del bloqueo biométrico desde DataStore
     val biometricEnabled by appPreferences.getBiometricEnabled()
         .collectAsStateWithLifecycle(initialValue = false)
 
-    // Launcher para solicitar permiso POST_NOTIFICATIONS (Android 13+)
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -102,26 +93,32 @@ fun SettingsScreen(
             Spacer(Modifier.height(24.dp))
         }
 
-        // Sección conexión
         item {
             Text("Connection", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val (color, label) = when (connectionState) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val (color, label) = when (val st = connectionState) {
                     is ConnectionState.Connected -> Color(0xFF4CAF50) to "Connected"
                     is ConnectionState.Connecting -> Color(0xFFFFC107) to "Connecting..."
-                    is ConnectionState.Reconnecting -> Color(0xFFFF9800) to "Reconnecting..."
+                    is ConnectionState.Reconnecting -> Color(0xFFFF9800) to "Reconnecting (attempt ${st.attempt})..."
                     is ConnectionState.Disconnected -> Color(0xFFF44336) to "Disconnected"
-                    is ConnectionState.Error -> Color(0xFFF44336) to "Error"
+                    is ConnectionState.Error -> Color(0xFFF44336) to st.reason
                 }
                 Canvas(Modifier.size(12.dp)) { drawCircle(color) }
                 Spacer(Modifier.width(8.dp))
-                Text(label)
+                Text(label, modifier = Modifier.weight(1f))
+                if (connectionState !is ConnectionState.Connected && connectionState !is ConnectionState.Connecting) {
+                    TextButton(onClick = { connectionViewModel.reconnect() }) {
+                        Text("Reconnect")
+                    }
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
 
-        // Sección tema (Dark / Light / System)
         item {
             Text("Theme", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
@@ -152,7 +149,6 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
         }
 
-        // Sección notificaciones
         item {
             Text("Notifications", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
@@ -170,14 +166,11 @@ fun SettingsScreen(
                     onCheckedChange = { enabled ->
                         scope.launch {
                             if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                // Verificar si ya tenemos permiso
                                 val hasPermission = ContextCompat.checkSelfPermission(
                                     context,
                                     Manifest.permission.POST_NOTIFICATIONS
                                 ) == PackageManager.PERMISSION_GRANTED
-
                                 if (!hasPermission) {
-                                    // Solicitar permiso; el callback actualizará la preferencia
                                     notificationPermissionLauncher.launch(
                                         Manifest.permission.POST_NOTIFICATIONS
                                     )
@@ -197,7 +190,6 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
         }
 
-        // Sección seguridad (bloqueo biométrico)
         item {
             Text("Security", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
@@ -215,7 +207,6 @@ fun SettingsScreen(
                     onCheckedChange = { enabled ->
                         scope.launch {
                             if (enabled) {
-                                // Verificar que el dispositivo soporta biometría/PIN
                                 val activity = context as? MainActivity
                                 if (activity != null && activity.canAuthenticateBiometric()) {
                                     appPreferences.setBiometricEnabled(true)
@@ -241,7 +232,6 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
         }
 
-        // Sección desemparejamiento
         item {
             Text("Device", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
@@ -255,28 +245,33 @@ fun SettingsScreen(
             }
         }
 
-        // Info de la app
         item {
             Spacer(Modifier.height(24.dp))
             Text("About", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-
-            // Versión dinámica desde BuildConfig
             Text(
                 "Tenaza v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(4.dp))
 
-            // Versión del gateway (obtenida del handshake WebSocket)
+            val protoSuffix = negotiatedProtocol?.let { " (Protocol v$it)" } ?: ""
             Text(
-                text = if (gatewayVersion != null) "Gateway: v$gatewayVersion" else "Gateway: not connected",
+                text = if (gatewayVersion != null) "Gateway: v$gatewayVersion$protoSuffix" else "Gateway: not connected",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(4.dp))
 
-            // Device ID (hash de la clave pública Ed25519)
+            if (grantedScopes.isNotEmpty()) {
+                Text(
+                    text = "Scopes: ${grantedScopes.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+
             val deviceId = remember {
                 if (ed25519KeyManager.hasKeyPair()) {
                     ed25519KeyManager.getDeviceId().take(16) + "..."
@@ -289,24 +284,9 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(4.dp))
-
-            // Estado de conexión con info del gateway
-            val gatewayInfo = when (val state = connectionState) {
-                is ConnectionState.Connected -> "Gateway connected"
-                is ConnectionState.Error -> "Error: ${state.reason}"
-                is ConnectionState.Reconnecting -> "Reconnecting (attempt ${state.attempt})"
-                else -> "Not connected"
-            }
-            Text(
-                gatewayInfo,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 
-    // Diálogo de confirmación de desemparejamiento
     if (showUnpairDialog) {
         AlertDialog(
             onDismissRequest = { showUnpairDialog = false },
@@ -314,7 +294,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "This will disconnect from the gateway and remove all stored credentials. " +
-                            "You will need to scan the QR code again to reconnect."
+                        "You will need to scan a QR code or enter the gateway URL again to reconnect."
                 )
             },
             confirmButton = {
@@ -322,7 +302,7 @@ fun SettingsScreen(
                     scope.launch {
                         connectionViewModel.disconnect()
                         credentialStore.clearCredentials()
-                        keyStoreManager.deleteKeyPair()
+                        runCatching { keyStoreManager.deleteKeyPair() }
                     }
                     showUnpairDialog = false
                 }) {

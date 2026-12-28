@@ -74,6 +74,9 @@ class TenazaService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand")
+        serviceScope.launch {
+            connectionRepository.connectWithStoredCredentials()
+        }
         return START_STICKY
     }
 

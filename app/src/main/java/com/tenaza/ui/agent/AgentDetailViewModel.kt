@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tenaza.data.remote.GatewayRpcClient
+import com.tenaza.data.remote.loadAgentDetailsFromGateway
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,8 +17,6 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 private const val TAG = "AgentDetailVM"
-
-// --- Modelos de UI ---
 
 data class AgentConfig(
     val id: String,
@@ -42,10 +41,6 @@ data class AgentSession(
     val model: String?
 )
 
-/**
- * ViewModel para la pantalla de detalle de un agente.
- * Carga config, archivos del workspace y sesiones recientes.
- */
 class AgentDetailViewModel(
     private val rpcClient: GatewayRpcClient
 ) : ViewModel() {
@@ -60,20 +55,15 @@ class AgentDetailViewModel(
     val sessions: StateFlow<List<AgentSession>> = _sessions.asStateFlow()
 
     private val _fileContent = MutableStateFlow<Pair<String, String>?>(null)
-    /** Par (nombre del archivo, contenido). Null si no se está viendo ninguno. */
     val fileContent: StateFlow<Pair<String, String>?> = _fileContent.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    /**
-     * Carga toda la información del agente: config, archivos y sesiones.
-     */
     fun loadAgent(agentId: String) {
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                // Lanzar peticiones en paralelo
                 val configJob = launch { fetchConfig(agentId) }
                 val filesJob = launch { fetchFiles(agentId) }
                 val sessionsJob = launch { fetchSessions(agentId) }
@@ -89,9 +79,6 @@ class AgentDetailViewModel(
         }
     }
 
-    /**
-     * Carga el contenido de un archivo del workspace.
-     */
     fun viewFile(agentId: String, path: String) {
         viewModelScope.launch {
             try {
@@ -126,55 +113,21 @@ class AgentDetailViewModel(
         }
     }
 
-    /**
-     * Cierra el visor de archivos.
-     */
     fun clearFileView() {
         _fileContent.value = null
     }
 
-    // --- Fetchers privados ---
-
     private suspend fun fetchConfig(agentId: String) {
         try {
-            val response = rpcClient.request(
-                "config.get",
-                buildJsonObject { put("path", "agents.list") }
-            )
-            if (!response.ok) {
-                Log.w(TAG, "config.get failed: ${response.error?.message}")
-                return
-            }
-
-            val agentsArray = response.payload?.jsonObject
-                ?.get("value")?.jsonArray ?: return
-
-            // Buscar el agente por id
-            val agentObj = agentsArray.firstOrNull { element ->
-                element.jsonObject["id"]?.jsonPrimitive?.content == agentId
-            }?.jsonObject ?: return
-
-            val name = agentObj["name"]?.jsonPrimitive?.content
-                ?: agentObj["displayName"]?.jsonPrimitive?.content
-                ?: agentId
-            val emoji = agentObj["emoji"]?.jsonPrimitive?.content ?: ""
-            val model = agentObj["model"]?.jsonObject
-                ?.get("primary")?.jsonPrimitive?.content ?: ""
-
-            // Heartbeat config
-            val heartbeatEvery = agentObj["heartbeat"]?.jsonObject
-                ?.get("every")?.jsonPrimitive?.content
-
-            // Workspace path
-            val workspace = agentObj["workspace"]?.jsonPrimitive?.content
-
+            val allAgents = loadAgentDetailsFromGateway(rpcClient)
+            val details = allAgents.firstOrNull { it.id == agentId } ?: return
             _agentConfig.value = AgentConfig(
-                id = agentId,
-                name = name,
-                emoji = emoji,
-                model = model.substringAfterLast("/"),
-                heartbeatEvery = heartbeatEvery,
-                workspace = workspace
+                id = details.id,
+                name = details.displayName,
+                emoji = details.emoji,
+                model = details.model,
+                heartbeatEvery = details.heartbeatEvery,
+                workspace = details.workspace
             )
         } catch (e: Exception) {
             Log.e(TAG, "fetchConfig error: ${e.message}", e)
@@ -195,14 +148,12 @@ class AgentDetailViewModel(
             val filesArray = response.payload?.jsonObject
                 ?.get("files")?.jsonArray ?: return
 
-            // Archivos destacados primero
             val highlightedNames = setOf("SOUL.md", "MEMORY.md", "HEARTBEAT.md")
-
             val fileList = filesArray.map { element ->
                 val obj = element.jsonObject
                 val name = obj["name"]?.jsonPrimitive?.content ?: ""
                 AgentFile(
-                    path = name, // Usar name como path para files.get
+                    path = name,
                     name = name,
                     size = obj["size"]?.jsonPrimitive?.longOrNull
                 )
@@ -241,7 +192,8 @@ class AgentDetailViewModel(
                     key = obj["key"]?.jsonPrimitive?.content
                         ?: obj["id"]?.jsonPrimitive?.content ?: "",
                     title = obj["title"]?.jsonPrimitive?.content
-                        ?: obj["derivedTitle"]?.jsonPrimitive?.content,
+                        ?: obj["derivedTitle"]?.jsonPrimitive?.content
+                        ?: obj["displayName"]?.jsonPrimitive?.content,
                     status = obj["status"]?.jsonPrimitive?.content,
                     updatedAt = obj["updatedAt"]?.jsonPrimitive?.longOrNull,
                     model = obj["model"]?.jsonPrimitive?.content

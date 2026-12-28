@@ -76,7 +76,10 @@ fun MainShell(connectionViewModel: ConnectionViewModel) {
         topBar = {
             // Solo mostrar barra de estado cuando NO está Connected
             if (connectionState !is ConnectionState.Connected) {
-                ConnectionStatusBar(connectionState = connectionState)
+                ConnectionStatusBar(
+                    connectionState = connectionState,
+                    onReconnect = { connectionViewModel.reconnect() }
+                )
             }
         },
         bottomBar = {

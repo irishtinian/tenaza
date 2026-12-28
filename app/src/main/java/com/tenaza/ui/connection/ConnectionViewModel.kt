@@ -9,18 +9,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * ViewModel singleton que expone el estado de conexión a todas las pantallas.
- * Auto-conecta al iniciar si hay credenciales almacenadas.
- */
 class ConnectionViewModel(
     private val connectionRepository: ConnectionRepository
 ) : ViewModel() {
 
     val connectionState: StateFlow<ConnectionState> = connectionRepository.connectionState
-
-    /** Versión del gateway obtenida del handshake */
     val gatewayVersion: StateFlow<String?> = connectionRepository.gatewayVersion
+    val negotiatedProtocol: StateFlow<Int?> = connectionRepository.negotiatedProtocol
+    val grantedScopes: StateFlow<List<String>> = connectionRepository.grantedScopes
 
     val isPaired: StateFlow<Boolean> = connectionRepository.isPaired
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -32,6 +28,12 @@ class ConnectionViewModel(
     fun connectIfPaired() {
         viewModelScope.launch {
             connectionRepository.connectWithStoredCredentials()
+        }
+    }
+
+    fun reconnect() {
+        viewModelScope.launch {
+            connectionRepository.forceReconnect()
         }
     }
 

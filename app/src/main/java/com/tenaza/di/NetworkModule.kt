@@ -14,8 +14,8 @@ val networkModule = module {
     single {
         OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
             .build()
     }
 
@@ -30,11 +30,15 @@ val networkModule = module {
         ConnectionRepository(
             webSocketManager = get(),
             credentialStore = get(),
-            ed25519KeyManager = get()
+            ed25519KeyManager = get(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         )
     }
 
     single {
-        GatewayRpcClient(connectionRepository = get())
+        GatewayRpcClient(
+            connectionRepository = get(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        )
     }
 }

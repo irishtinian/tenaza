@@ -7,6 +7,7 @@ package com.tenaza.domain.model
 data class GatewayCredentials(
     val gatewayUrl: String,
     val token: String,
+    val deviceToken: String? = null,
     val deviceName: String,
     val scopes: List<String> = emptyList(),
     val pairedAt: Long = System.currentTimeMillis()
@@ -20,7 +21,7 @@ sealed class PairingState {
     data object Unpaired : PairingState()
     data object Scanning : PairingState()
     data class Connecting(val gatewayUrl: String) : PairingState()
-    data class WaitingForApproval(val gatewayUrl: String) : PairingState()
+    data class WaitingForApproval(val gatewayUrl: String, val requestId: String? = null) : PairingState()
     data class Paired(val credentials: GatewayCredentials) : PairingState()
     data class Error(val message: String) : PairingState()
 }

@@ -16,16 +16,13 @@ import org.koin.core.component.inject
 
 private const val TAG = "ApprovalReceiver"
 
-/**
- * BroadcastReceiver que maneja los botones Approve/Reject de las notificaciones.
- * Envía el RPC `exec.approval.resolve` al gateway con la decisión.
- */
 class ApprovalReceiver : BroadcastReceiver(), KoinComponent {
 
     companion object {
         const val ACTION_APPROVE = "com.tenaza.ACTION_APPROVE"
         const val ACTION_REJECT = "com.tenaza.ACTION_REJECT"
         const val EXTRA_APPROVAL_ID = "approval_id"
+        const val EXTRA_APPROVAL_KIND = "approval_kind"
     }
 
     private val rpcClient: GatewayRpcClient by inject()
@@ -35,8 +32,9 @@ class ApprovalReceiver : BroadcastReceiver(), KoinComponent {
             Log.w(TAG, "Recibido intent sin approval_id")
             return
         }
+        val approvalKind = intent.getStringExtra(EXTRA_APPROVAL_KIND) ?: "exec"
 
-        // Protocolo OpenClaw v4: exec.approval.resolve espera allow-once | allow-always | deny
+        // Protocolo OpenClaw v4: allow-once | allow-always | deny
         val decision = when (intent.action) {
             ACTION_APPROVE -> "allow-once"
             ACTION_REJECT -> "deny"
@@ -46,16 +44,19 @@ class ApprovalReceiver : BroadcastReceiver(), KoinComponent {
             }
         }
 
-        Log.d(TAG, "Resolviendo approval $approvalId -> $decision")
+        val rpcMethod = if (approvalKind == "plugin") {
+            "plugin.approval.resolve"
+        } else {
+            "exec.approval.resolve"
+        }
 
-        // Cancelar la notificación inmediatamente
+        Log.d(TAG, "Resolviendo approval ($approvalKind) $approvalId -> $decision via $rpcMethod")
+
         try {
             NotificationManagerCompat.from(context).cancel(approvalId.hashCode())
         } catch (_: SecurityException) {
-            // Ignorar si no hay permiso
         }
 
-        // Enviar RPC en coroutine (goAsync para que el receiver no muera antes)
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -64,9 +65,9 @@ class ApprovalReceiver : BroadcastReceiver(), KoinComponent {
                     put("decision", decision)
                 }
                 val response = rpcClient.request(
-                    method = "exec.approval.resolve",
+                    method = rpcMethod,
                     params = params,
-                    timeoutMs = 5_000L
+                    timeoutMs = 10_000L
                 )
                 if (response.ok) {
                     Log.d(TAG, "Approval $approvalId resuelto: $decision")

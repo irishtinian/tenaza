@@ -99,7 +99,8 @@ object NotificationHelper {
         context: Context,
         title: String,
         message: String,
-        approvalId: String
+        approvalId: String,
+        approvalKind: String = "exec"
     ) {
         // Intent para abrir la app al tocar la notificación
         val tapIntent = Intent(context, MainActivity::class.java).apply {
@@ -114,6 +115,7 @@ object NotificationHelper {
         val approveIntent = Intent(context, ApprovalReceiver::class.java).apply {
             action = ApprovalReceiver.ACTION_APPROVE
             putExtra(ApprovalReceiver.EXTRA_APPROVAL_ID, approvalId)
+            putExtra(ApprovalReceiver.EXTRA_APPROVAL_KIND, approvalKind)
         }
         val pendingApprove = PendingIntent.getBroadcast(
             context,
@@ -126,6 +128,7 @@ object NotificationHelper {
         val rejectIntent = Intent(context, ApprovalReceiver::class.java).apply {
             action = ApprovalReceiver.ACTION_REJECT
             putExtra(ApprovalReceiver.EXTRA_APPROVAL_ID, approvalId)
+            putExtra(ApprovalReceiver.EXTRA_APPROVAL_KIND, approvalKind)
         }
         val pendingReject = PendingIntent.getBroadcast(
             context,

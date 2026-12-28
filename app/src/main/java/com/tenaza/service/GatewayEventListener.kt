@@ -11,19 +11,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 private const val TAG = "GatewayEventListener"
 
-/**
- * Escucha eventos del gateway y genera notificaciones según el tipo de evento.
- * Eventos monitorizados:
- *   - agent con exec-approval → notificación de aprobación
- *   - health con cambios de canal → alerta de desconexión
- *   - cron con fallos → alerta de fallo
- */
 class GatewayEventListener(
     private val context: Context,
     private val connectionRepository: ConnectionRepository,
@@ -33,18 +26,13 @@ class GatewayEventListener(
 
     private var eventJob: Job? = null
     private var connectionJob: Job? = null
+    private val notifiedApprovalIds = LinkedHashSet<String>()
 
-    /**
-     * Inicia la escucha de eventos y estado de conexión.
-     */
     fun start() {
         startEventListener()
         startConnectionMonitor()
     }
 
-    /**
-     * Detiene la escucha de eventos.
-     */
     fun stop() {
         eventJob?.cancel()
         eventJob = null
@@ -66,7 +54,6 @@ class GatewayEventListener(
     private fun startConnectionMonitor() {
         connectionJob?.cancel()
         connectionJob = scope.launch {
-            // Variable para rastrear si estuvimos conectados previamente
             var wasConnected = false
             connectionRepository.connectionState.collectLatest { state ->
                 when (state) {
@@ -75,10 +62,9 @@ class GatewayEventListener(
                     }
                     is ConnectionState.Disconnected,
                     is ConnectionState.Error -> {
-                        // Solo alertar si estuvimos conectados antes (no en el arranque)
                         if (wasConnected && areNotificationsEnabled()) {
-                            val reason = if (state is ConnectionState.Error) state.reason
-                                else "Disconnected"
+                            wasConnected = false
+                            val reason = if (state is ConnectionState.Error) state.reason else "Disconnected"
                             NotificationHelper.showAlertNotification(
                                 context,
                                 title = "Gateway Disconnected",
@@ -86,7 +72,7 @@ class GatewayEventListener(
                             )
                         }
                     }
-                    else -> { /* Connecting, Reconnecting: no notificar */ }
+                    else -> {}
                 }
             }
         }
@@ -97,81 +83,99 @@ class GatewayEventListener(
 
         try {
             when (event.event) {
-                "exec.approval.requested" -> handleExecApprovalRequested(event)
+                "exec.approval.requested" -> handleApprovalRequested(event, kind = "exec")
+                "plugin.approval.requested" -> handleApprovalRequested(event, kind = "plugin")
+                "exec.approval.resolved", "plugin.approval.resolved" -> handleApprovalResolved(event)
                 "agent" -> handleAgentEvent(event)
                 "health" -> handleHealthEvent(event)
                 "cron" -> handleCronEvent(event)
-                else -> {
-                    Log.d(TAG, "Evento ignorado: ${event.event}")
-                }
+                else -> {}
             }
         } catch (e: Exception) {
             Log.w(TAG, "Error procesando evento ${event.event}", e)
         }
     }
 
-    /**
-     * Maneja eventos nativos v4 exec.approval.requested del gateway.
-     */
-    private fun handleExecApprovalRequested(event: GatewayFrame.Event) {
+    private fun handleApprovalRequested(event: GatewayFrame.Event, kind: String) {
         val payload = event.payload?.jsonObject ?: return
-        val approvalId = (payload["id"] as? JsonPrimitive)?.content
+        val approvalObj = (payload["approval"] as? JsonObject) ?: payload
+        val approvalId = (approvalObj["id"] as? JsonPrimitive)?.content
+            ?: (payload["id"] as? JsonPrimitive)?.content
             ?: (payload["requestId"] as? JsonPrimitive)?.content
             ?: return
-        val requestObj = payload["request"]?.jsonObject
-        val agentId = (requestObj?.get("agentId") as? JsonPrimitive)?.content
-            ?: (payload["agentId"] as? JsonPrimitive)?.content
+
+        if (!rememberApprovalId(approvalId)) return
+
+        val presentation = approvalObj["presentation"] as? JsonObject
+            ?: payload["presentation"] as? JsonObject
+        val requestObj = approvalObj["request"] as? JsonObject
+            ?: payload["request"] as? JsonObject
+
+        val agentId = (presentation?.get("agentId") as? JsonPrimitive)?.content
+            ?: (requestObj?.get("agentId") as? JsonPrimitive)?.content
+            ?: (approvalObj["agentId"] as? JsonPrimitive)?.content
             ?: "agent"
-        val command = (requestObj?.get("command") as? JsonPrimitive)?.content
+
+        val summary = (presentation?.get("commandText") as? JsonPrimitive)?.content
+            ?: (presentation?.get("title") as? JsonPrimitive)?.content
+            ?: (requestObj?.get("command") as? JsonPrimitive)?.content
             ?: (requestObj?.get("description") as? JsonPrimitive)?.content
             ?: (payload["command"] as? JsonPrimitive)?.content
-            ?: "Exec approval requested"
+            ?: "Approval requested"
 
-        Log.d(TAG, "Exec approval v4 solicitado: agent=$agentId, id=$approvalId")
+        val detail = (presentation?.get("description") as? JsonPrimitive)?.content
+        val body = if (!detail.isNullOrBlank() && detail != summary) "$summary\n$detail" else summary
+
+        Log.d(TAG, "Approval ($kind) solicitado: agent=$agentId, id=$approvalId")
         NotificationHelper.showApprovalNotification(
             context = context,
             title = "Approval: $agentId",
-            message = command,
-            approvalId = approvalId
+            message = body,
+            approvalId = approvalId,
+            approvalKind = kind
         )
     }
 
-    /**
-     * Maneja eventos de agente (compatibilidad legacy exec-approval).
-     */
+    private fun handleApprovalResolved(event: GatewayFrame.Event) {
+        val payload = event.payload?.jsonObject ?: return
+        val approvalId = (payload["id"] as? JsonPrimitive)?.content ?: return
+        try {
+            androidx.core.app.NotificationManagerCompat.from(context).cancel(approvalId.hashCode())
+        } catch (_: SecurityException) {
+        }
+    }
+
     private fun handleAgentEvent(event: GatewayFrame.Event) {
         val payload = event.payload?.jsonObject ?: return
         val stream = (payload["stream"] as? JsonPrimitive)?.content
-        val data = payload["data"]?.jsonObject
+        val data = payload["data"] as? JsonObject
 
-        // Detectar solicitud de aprobación de ejecución
         if (stream == "lifecycle") {
             val phase = (data?.get("phase") as? JsonPrimitive)?.content
-            if (phase == "exec-approval") {
-                val requestId = (data?.get("requestId") as? JsonPrimitive)?.content
+            if (phase == "waiting-approval" || phase == "exec-approval") {
+                val approvalId = (data["approvalId"] as? JsonPrimitive)?.content
+                    ?: (data["requestId"] as? JsonPrimitive)?.content
                     ?: return
-                val agentId = (payload["agentId"] as? JsonPrimitive)?.content
-                    ?: (data?.get("agentId") as? JsonPrimitive)?.content
-                    ?: "unknown"
-                val command = (data?.get("command") as? JsonPrimitive)?.content
-                    ?: (data?.get("description") as? JsonPrimitive)?.content
-                    ?: "Exec request"
+                if (!rememberApprovalId(approvalId)) return
 
-                Log.d(TAG, "Exec approval solicitado: agent=$agentId, requestId=$requestId")
+                val agentId = (payload["agentId"] as? JsonPrimitive)?.content
+                    ?: (data["agentId"] as? JsonPrimitive)?.content
+                    ?: "agent"
+                val command = (data["command"] as? JsonPrimitive)?.content
+                    ?: (data["description"] as? JsonPrimitive)?.content
+                    ?: "Exec request"
 
                 NotificationHelper.showApprovalNotification(
                     context = context,
                     title = "Approval: $agentId",
                     message = command,
-                    approvalId = requestId
+                    approvalId = approvalId,
+                    approvalKind = "exec"
                 )
             }
         }
     }
 
-    /**
-     * Maneja eventos de salud. Alerta si un canal se desconecta.
-     */
     private fun handleHealthEvent(event: GatewayFrame.Event) {
         val payload = event.payload?.jsonObject ?: return
         val status = (payload["status"] as? JsonPrimitive)?.content
@@ -186,24 +190,36 @@ class GatewayEventListener(
         }
     }
 
-    /**
-     * Maneja eventos de cron. Alerta si un cron falla.
-     */
     private fun handleCronEvent(event: GatewayFrame.Event) {
         val payload = event.payload?.jsonObject ?: return
+        val jobObj = payload["job"] as? JsonObject
+        val stateObj = jobObj?.get("state") as? JsonObject
         val status = (payload["status"] as? JsonPrimitive)?.content
-        val cronId = (payload["cronId"] as? JsonPrimitive)?.content
+            ?: (stateObj?.get("lastRunStatus") as? JsonPrimitive)?.content
+        val cronName = (jobObj?.get("name") as? JsonPrimitive)?.content
+            ?: (payload["cronId"] as? JsonPrimitive)?.content
             ?: (payload["id"] as? JsonPrimitive)?.content
-            ?: "unknown"
+            ?: "cron"
         val error = (payload["error"] as? JsonPrimitive)?.content
+            ?: (stateObj?.get("lastError") as? JsonPrimitive)?.content
 
         if (status == "failed" || status == "error") {
             NotificationHelper.showAlertNotification(
                 context = context,
-                title = "Cron Failed: $cronId",
+                title = "Cron Failed: $cronName",
                 message = error ?: "Cron execution failed"
             )
         }
+    }
+
+    @Synchronized
+    private fun rememberApprovalId(id: String): Boolean {
+        if (!notifiedApprovalIds.add(id)) return false
+        while (notifiedApprovalIds.size > 128) {
+            val oldest = notifiedApprovalIds.iterator().next()
+            notifiedApprovalIds.remove(oldest)
+        }
+        return true
     }
 
     private suspend fun areNotificationsEnabled(): Boolean {

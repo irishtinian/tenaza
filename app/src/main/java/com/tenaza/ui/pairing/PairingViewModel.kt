@@ -5,12 +5,17 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tenaza.data.local.crypto.KeyStoreManager
+import com.tenaza.data.local.prefs.AppPreferences
 import com.tenaza.data.local.prefs.CredentialStore
 import com.tenaza.data.remote.ws.ConnectionState
+import com.tenaza.data.remote.ws.GatewayConnectParams
+import com.tenaza.data.remote.ws.GatewayUrlValidator
 import com.tenaza.data.repository.ConnectionRepository
 import com.tenaza.domain.model.GatewayCredentials
 import com.tenaza.domain.model.PairingPayload
 import com.tenaza.domain.model.PairingState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,16 +23,12 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import java.net.URL
 
-/**
- * ViewModel que gestiona la máquina de estados del emparejamiento.
- * El handshake ECDSA real ocurre en WebSocketManager automáticamente.
- */
 class PairingViewModel(
     private val credentialStore: CredentialStore,
     private val keyStoreManager: KeyStoreManager,
-    private val connectionRepository: ConnectionRepository
+    private val connectionRepository: ConnectionRepository,
+    private val appPreferences: AppPreferences
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<PairingState>(PairingState.Unpaired)
@@ -35,6 +36,10 @@ class PairingViewModel(
 
     private val _manualUrlError = MutableStateFlow<String?>(null)
     val manualUrlError: StateFlow<String?> = _manualUrlError.asStateFlow()
+
+    val lastGatewayUrl: Flow<String?> = appPreferences.getLastGatewayUrl()
+
+    private var pairingJob: Job? = null
 
     fun onStartScanning() {
         _state.value = PairingState.Scanning
@@ -45,77 +50,81 @@ class PairingViewModel(
             _state.value = PairingState.Error("QR code expired. Generate a new one from the gateway.")
             return
         }
-        _state.value = PairingState.Connecting(payload.u)
-        viewModelScope.launch {
-            connectAndStore(payload.toWebSocketUrl(), payload.t)
+        val validated = GatewayUrlValidator.validateAndNormalize(payload.toWebSocketUrl())
+        if (validated is GatewayUrlValidator.ValidationResult.Invalid) {
+            _state.value = PairingState.Error(validated.errorMessage)
+            return
+        }
+        val wsUrl = (validated as GatewayUrlValidator.ValidationResult.Valid).normalizedWsUrl
+        _state.value = PairingState.Connecting(wsUrl)
+        pairingJob?.cancel()
+        pairingJob = viewModelScope.launch {
+            connectAndStore(wsUrl, payload.t.trim())
         }
     }
 
     fun onManualUrlSubmitted(url: String, token: String = "") {
-        val trimmed = url.trim()
-        if (!isValidUrl(trimmed)) {
-            _manualUrlError.value = "Invalid URL format. Use http(s)://host:port or ws(s)://host:port"
-            return
-        }
-        _manualUrlError.value = null
-        _state.value = PairingState.Connecting(trimmed)
-        val wsUrl = trimmed.replace("https://", "wss://").replace("http://", "ws://")
-        viewModelScope.launch {
-            connectAndStore(wsUrl, token.trim())
+        when (val result = GatewayUrlValidator.validateAndNormalize(url)) {
+            is GatewayUrlValidator.ValidationResult.Invalid -> {
+                _manualUrlError.value = result.errorMessage
+                return
+            }
+            is GatewayUrlValidator.ValidationResult.Valid -> {
+                _manualUrlError.value = null
+                val wsUrl = result.normalizedWsUrl
+                _state.value = PairingState.Connecting(wsUrl)
+                pairingJob?.cancel()
+                pairingJob = viewModelScope.launch {
+                    connectAndStore(wsUrl, token.trim())
+                }
+            }
         }
     }
 
     fun onRetry() {
+        pairingJob?.cancel()
+        connectionRepository.disconnect()
         _state.value = PairingState.Unpaired
     }
 
-    /**
-     * Conecta al gateway y almacena credenciales si tiene éxito.
-     * El handshake ECDSA (challenge → sign → connect) lo maneja WebSocketManager.
-     */
     private suspend fun connectAndStore(wsUrl: String, token: String) {
         try {
-            Log.w("PairingVM", "connectAndStore: $wsUrl")
+            Log.i("PairingVM", "connectAndStore: $wsUrl")
+            appPreferences.setLastGatewayUrl(wsUrl)
             connectionRepository.connectForPairing(wsUrl, token)
 
-            // Esperar Connected o Error (20s — incluye handshake)
-            val connState = withTimeout(20_000L) {
+            val connState = withTimeout(30_000L) {
                 connectionRepository.connectionState
                     .filter { it is ConnectionState.Connected || it is ConnectionState.Error }
                     .first()
             }
-            Log.w("PairingVM", "connectAndStore: state=$connState")
+            Log.i("PairingVM", "connectAndStore: state=$connState")
 
             if (connState is ConnectionState.Error) {
-                throw Exception(connState.reason)
+                throw IllegalStateException(connState.reason)
             }
 
-            // Almacenar credenciales para auto-connect
+            val effectiveScopes = connectionRepository.grantedScopes.value
+                .ifEmpty { GatewayConnectParams.DEFAULT_OPERATOR_SCOPES }
+
             val credentials = GatewayCredentials(
                 gatewayUrl = wsUrl,
                 token = token,
-                deviceName = "${Build.MANUFACTURER} ${Build.MODEL}",
-                scopes = listOf("operator.admin", "operator.read", "operator.write", "operator.approvals")
+                deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                scopes = effectiveScopes
             )
             credentialStore.storeCredentials(credentials)
             _state.value = PairingState.Paired(credentials)
-
-        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
             Log.w("PairingVM", "connectAndStore: TIMEOUT")
             connectionRepository.disconnect()
-            _state.value = PairingState.Error("Connection timed out. Check the gateway URL and try again.")
+            _state.value = PairingState.Error("Connection timed out. Check the gateway URL, port, and firewall, then try again.")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w("PairingVM", "connectAndStore: ERROR ${e.message}", e)
             connectionRepository.disconnect()
             _state.value = PairingState.Error(e.message ?: "Connection failed")
         }
-    }
-
-    private fun isValidUrl(url: String): Boolean {
-        val validSchemes = listOf("http://", "https://", "ws://", "wss://")
-        if (validSchemes.none { url.startsWith(it, ignoreCase = true) }) return false
-        // Verificar que tiene host después del scheme
-        val afterScheme = url.substringAfter("://")
-        return afterScheme.isNotEmpty() && afterScheme.contains(".")  || afterScheme.startsWith("localhost") || afterScheme.startsWith("127.") || afterScheme.startsWith("10.") || afterScheme.startsWith("192.168.")
     }
 }
