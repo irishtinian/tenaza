@@ -59,11 +59,18 @@ data class CostSummary(
     val perAgent: List<AgentCost>
 )
 
+data class PendingApproval(
+    val id: String,
+    val agentId: String,
+    val command: String
+)
+
 data class DashboardUiState(
     val isLoading: Boolean = true,
     val health: HealthInfo? = null,
     val agents: List<AgentInfo> = emptyList(),
     val cronCount: Int = 0,
+    val pendingApprovals: List<PendingApproval> = emptyList(),
     val costSummary: CostSummary? = null,
     val error: String? = null
 )
@@ -105,8 +112,38 @@ class DashboardViewModel(
         }
         viewModelScope.launch {
             connectionRepository.frames.collect { frame ->
-                if (frame is GatewayFrame.Event && frame.event == "cron.inventory.changed") {
-                    fetchCrons()
+                if (frame !is GatewayFrame.Event) return@collect
+                when (frame.event) {
+                    "cron.inventory.changed" -> fetchCrons()
+                    "exec.approval.requested" -> {
+                        val payload = frame.payload as? JsonObject ?: return@collect
+                        val id = payload["id"]?.jsonPrimitive?.content
+                            ?: payload["requestId"]?.jsonPrimitive?.content
+                            ?: return@collect
+                        val req = payload["request"] as? JsonObject
+                        val agentId = req?.get("agentId")?.jsonPrimitive?.content
+                            ?: payload["agentId"]?.jsonPrimitive?.content
+                            ?: "agent"
+                        val cmd = req?.get("command")?.jsonPrimitive?.content
+                            ?: req?.get("description")?.jsonPrimitive?.content
+                            ?: payload["command"]?.jsonPrimitive?.content
+                            ?: "Exec approval requested"
+                        val current = _uiState.value.pendingApprovals
+                        if (current.none { it.id == id }) {
+                            _uiState.value = _uiState.value.copy(
+                                pendingApprovals = listOf(PendingApproval(id, agentId, cmd)) + current
+                            )
+                        }
+                    }
+                    "exec.approval.resolved" -> {
+                        val payload = frame.payload as? JsonObject ?: return@collect
+                        val id = payload["id"]?.jsonPrimitive?.content
+                            ?: payload["requestId"]?.jsonPrimitive?.content
+                            ?: return@collect
+                        _uiState.value = _uiState.value.copy(
+                            pendingApprovals = _uiState.value.pendingApprovals.filterNot { it.id == id }
+                        )
+                    }
                 }
             }
         }
@@ -120,12 +157,14 @@ class DashboardViewModel(
                 val agentsJob = launch { fetchAgents() }
                 val healthJob = launch { fetchHealth() }
                 val cronsJob = launch { fetchCrons() }
+                val approvalsJob = launch { fetchPendingApprovals() }
 
                 agentsJob.join()
                 val costsJob = launch { fetchCosts() }
 
                 healthJob.join()
                 cronsJob.join()
+                approvalsJob.join()
                 costsJob.join()
 
                 _uiState.value = _uiState.value.copy(isLoading = false)
@@ -184,6 +223,62 @@ class DashboardViewModel(
             _uiState.value = _uiState.value.copy(agents = agents)
         } catch (e: Exception) {
             Log.e(TAG, "fetchAgents error: ${e.message}", e)
+        }
+    }
+
+    private suspend fun fetchPendingApprovals() {
+        try {
+            val response = rpcClient.request("exec.approval.list")
+            if (!response.ok) return
+            val payload = response.payload as? JsonObject ?: return
+            val arr = payload["approvals"]?.jsonArray
+                ?: payload["pending"]?.jsonArray
+                ?: payload["items"]?.jsonArray
+                ?: return
+            val parsed = arr.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val id = obj["id"]?.jsonPrimitive?.content
+                    ?: obj["requestId"]?.jsonPrimitive?.content
+                    ?: return@mapNotNull null
+                val req = obj["request"] as? JsonObject
+                val agentId = req?.get("agentId")?.jsonPrimitive?.content
+                    ?: obj["agentId"]?.jsonPrimitive?.content
+                    ?: "agent"
+                val cmd = req?.get("command")?.jsonPrimitive?.content
+                    ?: req?.get("description")?.jsonPrimitive?.content
+                    ?: obj["command"]?.jsonPrimitive?.content
+                    ?: "Exec approval requested"
+                PendingApproval(id = id, agentId = agentId, command = cmd)
+            }
+            _uiState.value = _uiState.value.copy(pendingApprovals = parsed)
+        } catch (e: Exception) {
+            Log.d(TAG, "exec.approval.list skipped: ${e.message}")
+        }
+    }
+
+    fun resolveApproval(approvalId: String, allow: Boolean) {
+        viewModelScope.launch {
+            try {
+                val decision = if (allow) "allow-once" else "deny"
+                val response = rpcClient.request(
+                    "exec.approval.resolve",
+                    buildJsonObject {
+                        put("id", approvalId)
+                        put("decision", decision)
+                    }
+                )
+                if (response.ok) {
+                    _uiState.value = _uiState.value.copy(
+                        pendingApprovals = _uiState.value.pendingApprovals.filterNot { it.id == approvalId }
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.error?.message ?: "Failed to resolve approval"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message ?: "Failed to resolve approval")
+            }
         }
     }
 

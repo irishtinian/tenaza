@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -47,8 +48,9 @@ fun MainShell(connectionViewModel: ConnectionViewModel) {
     val connectionState by connectionViewModel.connectionState.collectAsStateWithLifecycle()
 
     val tabs: List<AppRoute> = listOf(
-        AppRoute.Chat,
         AppRoute.Dashboard,
+        AppRoute.Chat,
+        AppRoute.Arena,
         AppRoute.Crons,
         AppRoute.Settings
     )
@@ -59,14 +61,16 @@ fun MainShell(connectionViewModel: ConnectionViewModel) {
     // Par (agentId, agentName), null si no hay pendiente
     var pendingChatAgent by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val chatBackstack = rememberNavBackStack(AppRoute.Chat)
     val dashboardBackstack = rememberNavBackStack(AppRoute.Dashboard)
+    val chatBackstack = rememberNavBackStack(AppRoute.Chat)
+    val arenaBackstack = rememberNavBackStack(AppRoute.Arena)
     val cronsBackstack = rememberNavBackStack(AppRoute.Crons)
     val settingsBackstack = rememberNavBackStack(AppRoute.Settings)
 
     val currentBackstack = when (selectedTab) {
-        AppRoute.Chat -> chatBackstack
         AppRoute.Dashboard -> dashboardBackstack
+        AppRoute.Chat -> chatBackstack
+        AppRoute.Arena -> arenaBackstack
         AppRoute.Crons -> cronsBackstack
         AppRoute.Settings -> settingsBackstack
         else -> dashboardBackstack
@@ -90,13 +94,17 @@ fun MainShell(connectionViewModel: ConnectionViewModel) {
                         onClick = { selectedTab = tab },
                         icon = {
                             when (tab) {
+                                AppRoute.Dashboard -> Icon(
+                                    imageVector = Icons.Default.Dashboard,
+                                    contentDescription = stringResource(R.string.tab_dashboard)
+                                )
                                 AppRoute.Chat -> Icon(
                                     imageVector = Icons.Default.Forum,
                                     contentDescription = stringResource(R.string.tab_chat)
                                 )
-                                AppRoute.Dashboard -> Icon(
-                                    imageVector = Icons.Default.Dashboard,
-                                    contentDescription = stringResource(R.string.tab_dashboard)
+                                AppRoute.Arena -> Icon(
+                                    imageVector = Icons.Default.Groups,
+                                    contentDescription = stringResource(R.string.tab_arena)
                                 )
                                 AppRoute.Crons -> Icon(
                                     imageVector = Icons.Default.Schedule,
@@ -111,8 +119,9 @@ fun MainShell(connectionViewModel: ConnectionViewModel) {
                         },
                         label = {
                             when (tab) {
-                                AppRoute.Chat -> Text(stringResource(R.string.tab_chat))
                                 AppRoute.Dashboard -> Text(stringResource(R.string.tab_dashboard))
+                                AppRoute.Chat -> Text(stringResource(R.string.tab_chat))
+                                AppRoute.Arena -> Text(stringResource(R.string.tab_arena))
                                 AppRoute.Crons -> Text(stringResource(R.string.tab_crons))
                                 AppRoute.Settings -> Text(stringResource(R.string.tab_settings))
                                 else -> {}
@@ -133,7 +142,7 @@ fun MainShell(connectionViewModel: ConnectionViewModel) {
                         val pending = pendingChatAgent
                         ChatScreen(
                             onOpenArena = {
-                                chatBackstack.add(AppRoute.Arena)
+                                selectedTab = AppRoute.Arena
                             },
                             pendingAgentId = pending?.first,
                             pendingAgentName = pending?.second,
@@ -142,11 +151,13 @@ fun MainShell(connectionViewModel: ConnectionViewModel) {
                     }
                     AppRoute.Arena -> NavEntry(route) {
                         ArenaScreen(
-                            onBack = { chatBackstack.removeLastOrNull() }
+                            onBack = { selectedTab = AppRoute.Dashboard }
                         )
                     }
                     AppRoute.Dashboard -> NavEntry(route) {
                         DashboardScreen(
+                            onOpenArena = { selectedTab = AppRoute.Arena },
+                            onOpenCrons = { selectedTab = AppRoute.Crons },
                             onAgentTap = { agentId, agentName ->
                                 dashboardBackstack.add(
                                     AppRoute.AgentDetail(agentId, agentName)

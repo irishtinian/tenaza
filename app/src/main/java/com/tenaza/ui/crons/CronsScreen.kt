@@ -95,7 +95,7 @@ fun CronsScreen(
                             )
                             Spacer(Modifier.height(16.dp))
                             Text(
-                                text = "No hay cron jobs configurados",
+                                text = "No cron jobs configured",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -155,21 +155,21 @@ fun CronsScreen(
     jobToDelete?.let { job ->
         AlertDialog(
             onDismissRequest = { jobToDelete = null },
-            title = { Text("Eliminar cron job") },
+            title = { Text("Delete cron job") },
             text = {
-                Text("Eliminar \"${job.label.ifEmpty { job.id }}\"?\nEsta acción no se puede deshacer.")
+                Text("Delete \"${job.label.ifEmpty { job.id }}\"?\nThis action cannot be undone.")
             },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteJob(job.id)
                     jobToDelete = null
                 }) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { jobToDelete = null }) {
-                    Text("Cancelar")
+                    Text("Cancel")
                 }
             }
         )

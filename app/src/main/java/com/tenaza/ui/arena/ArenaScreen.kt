@@ -32,8 +32,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material3.AssistChip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -146,12 +154,12 @@ private fun ArenaSetupScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Crear Arena") },
+                title = { Text("Multi-Agent Arena") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver"
+                            contentDescription = "Back"
                         )
                     }
                 },
@@ -168,7 +176,7 @@ private fun ArenaSetupScreen(
                 .padding(16.dp)
         ) {
             Text(
-                text = "Selecciona agentes para invitar",
+                text = "Select 2 to 6 agents to compare or debate in parallel",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -244,9 +252,9 @@ private fun ArenaSetupScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (participants.size < 2)
-                        "Selecciona al menos 2 agentes"
+                        "Select at least 2 agents"
                     else
-                        "Iniciar Arena (${participants.size} agentes)"
+                        "Launch Arena (${participants.size} agents)"
                 )
             }
         }
@@ -332,6 +340,8 @@ private fun ArenaChatScreen(
     }
 
     val listState = rememberLazyListState()
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
 
     // Auto-scroll al fondo cuando llegan mensajes o se actualizan
     LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
@@ -345,9 +355,9 @@ private fun ArenaChatScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Arena", maxLines = 1)
+                        Text("Multi-Agent Arena", maxLines = 1)
                         Text(
-                            text = "${participants.size} agentes",
+                            text = "${participants.size} agents active",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -357,8 +367,25 @@ private fun ArenaChatScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver a setup"
+                            contentDescription = "Back to setup"
                         )
+                    }
+                },
+                actions = {
+                    if (messages.isNotEmpty()) {
+                        IconButton(onClick = {
+                            val transcript = messages.joinToString("\n\n") { msg ->
+                                val header = if (msg.role == "user") "**You**" else "**${msg.agentEmoji} ${msg.agentName}**"
+                                "$header:\n${msg.text}"
+                            }
+                            clipboardManager.setText(AnnotatedString(transcript))
+                            Toast.makeText(context, "Transcript copied", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy transcript"
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -390,8 +417,9 @@ private fun ArenaChatScreen(
                 }
             }
 
-            // Barra de entrada
+            // Barra de entrada con chips rápidos de @mención
             ArenaInputBar(
+                participants = participants,
                 isGenerating = isGenerating,
                 onSend = onSend,
                 onAbort = onAbort
@@ -544,9 +572,10 @@ private fun ArenaStreamingIndicator(modifier: Modifier = Modifier) {
     }
 }
 
-/** Barra de entrada de texto con botón de enviar/abortar */
+/** Barra de entrada con chips rápidos de @mención y botón enviar/abortar */
 @Composable
 private fun ArenaInputBar(
+    participants: List<ArenaParticipant>,
     isGenerating: Boolean,
     onSend: (String) -> Unit,
     onAbort: () -> Unit,
@@ -554,20 +583,52 @@ private fun ArenaInputBar(
 ) {
     var text by remember { mutableStateOf("") }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
-            placeholder = {
-                Text("Mensaje al Arena...")
-            },
+        if (participants.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AssistChip(
+                    onClick = {
+                        val prefix = if (text.isBlank()) "@all " else "$text @all "
+                        text = prefix
+                    },
+                    label = { Text("@all") }
+                )
+                participants.forEach { p ->
+                    val handle = p.agentName.lowercase().replace(" ", "-")
+                    AssistChip(
+                        onClick = {
+                            val prefix = if (text.isBlank()) "@$handle " else "$text @$handle "
+                            text = prefix
+                        },
+                        label = { Text("${p.emoji} @${p.agentName}") }
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f),
+                placeholder = {
+                    Text("Message the Arena... (@agent or @all)")
+                },
             maxLines = 4,
             shape = RoundedCornerShape(24.dp)
         )

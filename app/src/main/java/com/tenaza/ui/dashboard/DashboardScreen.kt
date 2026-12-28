@@ -16,12 +16,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,12 +53,15 @@ import org.koin.compose.viewmodel.koinViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
+    onOpenArena: () -> Unit = {},
+    onOpenCrons: () -> Unit = {},
     onAgentTap: (agentId: String, agentName: String) -> Unit = { _, _ -> },
     viewModel: DashboardViewModel = koinViewModel(),
     connectionViewModel: ConnectionViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val gatewayVersion by connectionViewModel.gatewayVersion.collectAsStateWithLifecycle()
+    val negotiatedProtocol by connectionViewModel.negotiatedProtocol.collectAsStateWithLifecycle()
 
     PullToRefreshBox(
         isRefreshing = state.isLoading,
@@ -82,14 +90,31 @@ fun DashboardScreen(
 
                 // Card de salud
                 state.health?.let { health ->
-                    item { HealthCard(health, gatewayVersion) }
+                    item { HealthCard(health, gatewayVersion, negotiatedProtocol) }
                 }
+
+                // Aprobaciones pendientes (en vivo)
+                if (state.pendingApprovals.isNotEmpty()) {
+                    item {
+                        SectionTitle("Pending Approvals (${state.pendingApprovals.size})")
+                    }
+                    items(state.pendingApprovals, key = { it.id }) { approval ->
+                        PendingApprovalCard(
+                            approval = approval,
+                            onAllow = { viewModel.resolveApproval(approval.id, allow = true) },
+                            onDeny = { viewModel.resolveApproval(approval.id, allow = false) }
+                        )
+                    }
+                }
+
+                // Acceso rápido a Multi-Agent Arena
+                item { ArenaQuickCard(agentCount = state.agents.size, onClick = onOpenArena) }
 
                 // Canales
                 val channels = state.health?.channels ?: emptyList()
                 if (channels.isNotEmpty()) {
                     item {
-                        SectionTitle("Canales")
+                        SectionTitle("Channels")
                     }
                     items(channels, key = { it.name }) { channel ->
                         ChannelCard(channel)
@@ -98,7 +123,7 @@ fun DashboardScreen(
 
                 // Resumen crons
                 if (state.cronCount > 0) {
-                    item { CronSummaryCard(state.cronCount) }
+                    item { CronSummaryCard(state.cronCount, onClick = onOpenCrons) }
                 }
 
                 // Costos / tokens
@@ -109,7 +134,7 @@ fun DashboardScreen(
                 // Agentes
                 if (state.agents.isNotEmpty()) {
                     item {
-                        SectionTitle("Agentes (${state.agents.size})")
+                        SectionTitle("Agents (${state.agents.size})")
                     }
                     items(state.agents, key = { it.id }) { agent ->
                         AgentCard(
@@ -137,7 +162,11 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun HealthCard(health: HealthInfo, gatewayVersion: String? = null) {
+private fun HealthCard(
+    health: HealthInfo,
+    gatewayVersion: String? = null,
+    negotiatedProtocol: Int? = null
+) {
     val statusColor = if (health.ok) Color(0xFF4CAF50) else Color(0xFFF44336)
     // Mostrar versión del gateway junto al estado si está disponible
     val statusText = if (health.ok) {
@@ -173,8 +202,15 @@ private fun HealthCard(health: HealthInfo, gatewayVersion: String? = null) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
+                val subtitle = if (health.uptimeMs > 0L) {
+                    formatUptime(health.uptimeMs)
+                } else if (health.ok) {
+                    if (negotiatedProtocol != null) "Protocol v$negotiatedProtocol · Ready" else "Connected · Ready"
+                } else {
+                    "Disconnected"
+                }
                 Text(
-                    text = formatUptime(health.uptimeMs),
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -198,9 +234,9 @@ private fun ChannelCard(channel: ChannelInfo) {
         else -> Color(0xFF9E9E9E)
     }
     val statusLabel = when {
-        channel.running -> "Activo"
-        channel.configured -> "Configurado"
-        else -> "Deshabilitado"
+        channel.running -> "Active"
+        channel.configured -> "Configured"
+        else -> "Disabled"
     }
 
     Card(
@@ -248,9 +284,112 @@ private fun ChannelCard(channel: ChannelInfo) {
 }
 
 @Composable
-private fun CronSummaryCard(count: Int) {
+private fun ArenaQuickCard(agentCount: Int, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Groups,
+                contentDescription = "Multi-Agent Arena",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Multi-Agent Arena",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = if (agentCount >= 2)
+                        "Compare & debate with $agentCount agents side by side"
+                    else
+                        "Run parallel multi-agent sessions with @mentions",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Open Arena",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingApprovalCard(
+    approval: PendingApproval,
+    onAllow: () -> Unit,
+    onDeny: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Approval · ${approval.agentId}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = approval.command,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onAllow) {
+                    Text("Allow once")
+                }
+                OutlinedButton(onClick = onDeny) {
+                    Text("Deny")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CronSummaryCard(count: Int, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
@@ -269,8 +408,15 @@ private fun CronSummaryCard(count: Int) {
             )
             Spacer(Modifier.width(12.dp))
             Text(
-                text = "$count cron jobs programados",
-                style = MaterialTheme.typography.bodyLarge
+                text = if (count == 1) "1 scheduled cron job" else "$count scheduled cron jobs",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Open Crons",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -366,7 +512,7 @@ private fun CostSummaryCard(costs: CostSummary) {
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Costos",
+                        text = "Usage & Costs",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
