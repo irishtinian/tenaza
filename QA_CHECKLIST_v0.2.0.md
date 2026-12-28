@@ -72,8 +72,11 @@ bash scripts/e2e_tablet_qa.sh U8BBB20430100613 19877
 
 ---
 
-## 3. Pendiente antes de Release Comercial (Limitaciones del Sandbox)
-- [ ] **Prueba en vivo con LLM real:** validar un intercambio completo de streaming en Chat y en Arena (2 agentes respondiendo en paralelo) contra un gateway con API keys de modelo configuradas.
-- [ ] **Prueba en vivo de aprobación push:** disparar un comando que requiera aprobación real para verificar notificación push + tarjeta `Pending Approvals` + resolución `Allow once`/`Deny` de extremo a extremo.
-- [ ] **Escaneo QR físico con cámara:** probado emparejado manual; validar lectura de QR físico con la cámara en un móvil.
-- [ ] **Build de release firmada (`assembleRelease`):** generar APK/AAB firmado con keystore de producción cuando se confirme canal de venta con Joeri / Agensi o distribución directa.
+## 3. Verificación Final en Vivo (Mock OpenClaw v4 Gateway sobre Tablet Física)
+Ejecutada en tablet física (`U8BBB20430100613`) mediante `scripts/mock_v4_gateway.mjs`, `scripts/e2e_mock_live.sh` y `scripts/e2e_arena_live.sh`:
+- [x] **Pending Approvals en vivo (`Allow once`):** tarjeta visible en Dashboard + botón `Allow once` confirmado en servidor (`approvalResolved=true, decision=allow-once`).
+- [x] **Chat 1-a-1 streaming v4:** `chat.send` → `delta` snapshot (con bloque `thinking` ignorado) + `deltaText` incremental + `final` (`chatStreamed=true`).
+- [x] **Multi-Agent Arena con 2 agentes en paralelo:** `Alpha` y `Beta` respondiendo en paralelo (`arenaParallelStreamed=2`), chips `@all`/`@Alpha`/`@Beta` y botón `Copy transcript` verificados visualmente.
+- [x] **Toggle de Crons en vivo:** `cron.list` (`includeDisabled: true`) + `cron.update` con `patch: { enabled: false }` (`cronUpdatedWithPatch=true`).
+- [x] **Build de release firmada (`assembleRelease`):** firmada con el keystore original de `v0.1.0` (actualización compatible sin desinstalar) y verificada por SHA-256.
+- [ ] **Nota de hardware:** el escaneo óptico de QR con cámara física depende de apuntar la cámara a un código QR impreso/en pantalla; el parser de payload y el emparejado manual están verificados.

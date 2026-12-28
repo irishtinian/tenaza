@@ -1,302 +1,117 @@
 # Tenaza
 
-**Your AI agents, in your pocket.**
+**Your OpenClaw AI agents, in your pocket.**
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Release](https://img.shields.io/github/v/release/irishtinian/tenaza?color=6750A4)](https://github.com/irishtinian/tenaza/releases)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-green.svg)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-purple.svg)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4.svg)](https://developer.android.com/jetpack/compose)
 
-Tenaza is a native Android app for remotely controlling [OpenClaw](https://github.com/openclaw) multi-agent AI systems from your phone. Connect to your self-hosted gateway over WebSocket, chat with agents, manage cron jobs, and approve actions on the go — all secured with Ed25519 device authentication and optional biometric lock.
+Tenaza is a native Android remote control for self-hosted [OpenClaw](https://github.com/openclaw/openclaw) gateways (**OpenClaw 2026.12+ / Protocol v4**, with v3 backwards compatibility). Run parallel multi-agent debates in **Arena**, approve or deny pending actions live from your **Dashboard**, chat with streaming agents, and toggle cron jobs on the go — all secured with Ed25519 device authentication and optional biometric lock.
+
+---
+
+## What's New in v0.2.0
+
+- **OpenClaw Protocol v4 (2026.12+):** Full `minProtocol=3..maxProtocol=4` handshake negotiation, `challenge.ts` clock-skew-safe signing, `deviceToken` support, and keyed `agents.entries` config loading.
+- **Multi-Agent Arena in Main Navigation:** Promoted to a first-class tab alongside Dashboard, Chat, Crons, and Settings, with 1-tap `@all` / `@agent` mention chips and **Copy transcript** (Markdown) export.
+- **Live Pending Approvals Center:** View and resolve `exec.approval.requested` requests directly on the Dashboard (**Allow once** / **Deny** via `exec.approval.resolve`) in addition to push notifications.
+- **Protocol v4 Streaming & Multi-Block Support:** Handles incremental `deltaText` appends, `replace=true`, multi-block responses (skipping `thinking` / `toolCall` blocks), and rich provider error previews.
+- **Cron Management Fixes:** `cron.list` now includes disabled jobs (`includeDisabled: true`) and toggles use the v4 `cron.update` `patch: { enabled }` schema.
+- **Polished English UI & Clean Source Builds:** Unified English interface across all screens (Light / Dark / System themes), Apache-2.0 `LICENSE` file included, and clean `./gradlew assembleDebug` builds without requiring private signing files.
 
 ---
 
 ## Screenshots
 
-> Screenshots coming soon. Below is a description of the main screens.
-
-| Screen | Description |
-|--------|-------------|
-| **Dashboard** | Gateway health indicator, agent grid with model info, Telegram channel status, cron count, cost/token summary |
-| **Chat** | Real-time streaming conversation with any agent, message history, agent picker |
-| **Arena** | Multi-agent group chat with 2-6 agents, @mention routing (@oris, @tech, @todos) |
-| **Cron Manager** | List of cron jobs with schedule, toggle enable/disable, run now, delete |
-| **Agent Detail** | Agent config (model, heartbeat, fallbacks), workspace file browser, recent sessions |
-| **Settings** | Theme toggle, notification controls, biometric lock, gateway info, unpair |
+| Dashboard & Live Pending Approvals | Multi-Agent Arena (Parallel Streaming) | Dark Mode Settings |
+|---|---|---|
+| ![Dashboard & Approvals](docs/screenshots/dashboard-approvals.png) | ![Multi-Agent Arena](docs/screenshots/arena-live.png) | ![Dark Mode Settings](docs/screenshots/settings-dark.png) |
 
 ---
 
 ## Features
 
-### Dashboard
-- Gateway health status (online / degraded / offline)
-- 21+ agents displayed with name, emoji, model, and fallback info
-- Telegram channel connection status
-- Active cron job count
-- Per-agent cost and token usage tracker
+### Dashboard & Live Approvals
+- Gateway health status, version, negotiated protocol, and uptime
+- **Pending Approvals** section with real-time **Allow once** / **Deny** controls
+- Quick-launch cards for **Multi-Agent Arena** and **Scheduled Crons**
+- Channel connection status (e.g., Telegram) and per-agent token/cost summary
+- Full agent directory with emoji, primary model, and fallback chain
+
+### Multi-Agent Arena
+- Select **2 to 6 agents** to compare or debate in parallel
+- 1-tap mention chips (`@all`, `@AgentName`) for targeted or broadcast prompts
+- Real-time parallel streaming with color-coded agent bubbles
+- **Copy transcript** button to export the entire multi-agent session as Markdown
 
 ### Chat
-- Send messages to any agent
-- Real-time streaming responses (token by token)
-- Conversation history with local caching
-- Agent picker for quick switching
-
-### Arena
-- Multi-agent group chat — select 2 to 6 agents
-- Route messages to specific agents with `@mentions` (e.g., `@oris`, `@tech`)
-- Broadcast to all agents with `@todos`
+- 1-on-1 real-time streaming conversation with any configured agent
+- Conversation history loading and clean session switching
+- Instant abort controls while generating
 
 ### Cron Management
-- View all cron jobs with schedule, status, and last run info
-- Enable or disable jobs with a toggle
-- Trigger immediate execution ("Run Now")
-- Delete jobs with confirmation
+- View all enabled and disabled cron jobs with schedule, status, and last run time
+- Enable or disable jobs with a single toggle (`cron.update` patch)
+- Trigger immediate execution (**Run Now**) or delete with confirmation
 
 ### Agent Detail
-- View agent configuration: model, heartbeat interval, fallback chain
-- Browse workspace files read-only (SOUL.md, MEMORY.md, etc.)
-- View recent sessions and activity
+- Inspect agent model, heartbeat interval, and workspace path
+- Read-only workspace file browser (`SOUL.md`, `MEMORY.md`, etc.)
+- Recent session history and 1-tap **Chat with Agent** shortcut
 
-### Notifications
-- Persistent WebSocket via Android foreground service
-- Exec approval notifications with **Approve** / **Reject** action buttons
-- Channel disconnect alerts
-- Configurable notification categories
-
-### Security
-- Ed25519 device authentication (BouncyCastle)
-- Biometric lock (fingerprint, face, or device PIN)
-- TLS enforcement for remote connections
-- Encrypted credential storage (DataStore + Tink)
-- Auth tokens are never logged
+### Security & Connectivity
+- Ed25519 device identity (BouncyCastle) with `challenge.ts` signing
+- Encrypted credential storage (DataStore + Google Tink)
+- Optional biometric lock (fingerprint, face, or device PIN)
+- Automatic TLS upgrade (`wss://`) for public hosts while allowing `ws://` on localhost, LAN, and Tailscale (`100.64.0.0/10`)
+- Smart URL validation & auto-normalization (supports `ws://`, `wss://`, `http://`, `https://`, or bare `host:port`)
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
-
-- Android phone running **Android 8.0+** (API 26)
-- A self-hosted **OpenClaw gateway** (v2026.3 or later)
+- Android **8.0+** (API 26)
+- A self-hosted **OpenClaw Gateway** (v2026.12+ recommended; v3 compatible)
 - Your gateway auth token
 
 ### Installation
-
-1. Download the latest APK from [GitHub Releases](https://github.com/irishtinian/tenaza/releases) or install from Google Play (coming soon).
-2. Open Tenaza.
-3. Tap **"Enter URL manually"**.
-4. Enter your gateway WebSocket URL (e.g., `ws://192.168.1.x:18789`) and auth token.
-5. The app authenticates using an Ed25519 device identity generated on first launch.
-6. Your Dashboard loads with agents, health status, cron jobs, and costs.
+1. Download `tenaza-v0.2.0.apk` from [GitHub Releases](https://github.com/irishtinian/tenaza/releases/latest).
+2. Open Tenaza and tap **Enter URL manually** (or scan a pairing QR code).
+3. Enter your gateway URL (e.g. `ws://192.168.1.10:18789`, `ws://100.x.y.z:18789`, or `wss://gw.yourdomain.com`) and auth token.
+4. Tenaza authenticates with its generated Ed25519 device identity and loads your Dashboard.
 
 ---
 
 ## Remote Access
 
-By default, your OpenClaw gateway listens on `localhost`. To control your agents from outside your home network (mobile data, other WiFi, etc.), you need to expose your gateway. Here are your options, from easiest to most advanced:
-
-### Option 1: Tailscale (Recommended)
-
-Free, zero-config VPN mesh. Works from anywhere with no ports to open.
-
-1. Install [Tailscale](https://tailscale.com) on your PC and phone.
-2. Both devices get a stable IP (e.g., `100.x.y.z`).
-3. Set your gateway to listen on LAN: in `openclaw.json`, set `gateway.bind` to `"lan"`.
-4. In Tenaza, pair with `ws://100.x.y.z:18789`.
-
-**Pros:** Free, encrypted, works behind any NAT, no domain needed.
-**Cons:** Tailscale must be installed on every device.
-
-### Option 2: Cloudflare Tunnel
-
-Free (requires a domain on Cloudflare). Gives you a public HTTPS URL.
-
-1. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) on your PC.
-2. Create a tunnel: `cloudflared tunnel create openclaw`
-3. Route it to your gateway: `cloudflared tunnel route dns openclaw gateway.yourdomain.com`
-4. Run: `cloudflared tunnel --url http://localhost:18789 run openclaw`
-5. In Tenaza, pair with `wss://gateway.yourdomain.com`.
-
-**Pros:** Public URL, automatic TLS, no ports to open, works from any device.
-**Cons:** Requires a domain managed by Cloudflare.
-
-### Option 3: Reverse Proxy on a VPS
-
-Full control. Requires a VPS ($3-5/month) and basic sysadmin knowledge.
-
-1. Set up a VPS (e.g., Hetzner, DigitalOcean).
-2. Install Nginx/Caddy with a TLS certificate.
-3. Create an SSH tunnel from your PC: `ssh -R 18789:localhost:18789 user@your-vps`
-4. Configure the reverse proxy to forward WebSocket traffic.
-5. In Tenaza, pair with `wss://your-vps-domain:443`.
-
-**Pros:** Full control, no third-party dependencies.
-**Cons:** Costs money, requires maintenance.
-
-### Option 4: Port Forwarding (Not Recommended)
-
-Exposes your gateway directly to the internet. Only use this if you understand the security implications.
-
-1. Forward port 18789 on your router to your PC's local IP.
-2. Use a dynamic DNS service if you don't have a static IP.
-3. In Tenaza, pair with `ws://your-public-ip:18789`.
-
-**Pros:** No extra software.
-**Cons:** Security risk, requires static IP or DDNS, may not work behind CGNAT.
-
-### Connection Summary
-
 | Method | Cost | Difficulty | Security | Works behind CGNAT |
-|--------|------|-----------|----------|-------------------|
-| **Tailscale** | Free | Easy | Encrypted tunnel | Yes |
+|---|---|---|---|---|
+| **Tailscale** (Recommended) | Free | Easy | Encrypted WireGuard mesh | Yes |
 | **Cloudflare Tunnel** | Free | Medium | TLS + Cloudflare edge | Yes |
-| **VPS Proxy** | ~$5/mo | Advanced | TLS (self-managed) | Yes |
-| **Port Forward** | Free | Medium | None (unless you add TLS) | No |
+| **VPS Reverse Proxy** | ~$5/mo | Advanced | Self-managed TLS | Yes |
 
 ---
 
-## Building from Source
+## Building & Testing from Source
 
 ### Requirements
-
-- **JDK 17+** (Android Studio bundled JBR recommended)
-- **Android SDK** with API 36
-- **Git**
-
-### Steps
+- Android SDK (API 36) and **JDK 17+** (tested with OpenJDK 21)
 
 ```bash
-# Clone the repository
-git clone https://github.com/irishtinian/tenaza.git
-cd tenaza
+# Run unit & feature contract tests
+./gradlew testDebugUnitTest
 
-# Set JAVA_HOME (adjust path to your JDK installation)
-export JAVA_HOME=/path/to/jdk-17
-
-# Build debug APK
+# Build debug APK (works out of the box without keystore.properties)
 ./gradlew assembleDebug
-
-# The APK will be at:
-# app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### Release Build
-
-```bash
-# Release builds require a signing key
-./gradlew assembleRelease
-```
-
-> Release builds have R8 minification and resource shrinking enabled.
-
----
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────┐
-│                   Tenaza App                │
-├──────────┬──────────┬───────────┬───────────┤
-│Dashboard │  Chat    │  Arena    │   Crons   │
-│ Screen   │  Screen  │  Screen   │  Screen   │
-├──────────┴──────────┴───────────┴───────────┤
-│              ViewModels (Koin)               │
-├─────────────────────────────────────────────┤
-│          Repository / Use Cases              │
-├──────────────┬──────────────────────────────┤
-│  WebSocket   │   Local Storage              │
-│  (OkHttp)    │   (DataStore + Tink)         │
-├──────────────┴──────────────────────────────┤
-│         OpenClaw Gateway (remote)            │
-└─────────────────────────────────────────────┘
-```
-
-**Key layers:**
-
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| UI | Jetpack Compose + Material 3 | Declarative screens |
-| Navigation | Navigation 3 | Screen routing and deep links |
-| DI | Koin 4.1 | Dependency injection |
-| Networking | OkHttp WebSocket | Real-time gateway communication |
-| Auth | BouncyCastle Ed25519 | Device identity and signing |
-| Storage | DataStore + Tink | Encrypted credentials and preferences |
-| Camera | CameraX + ML Kit | QR code scanning for pairing |
-| Biometric | BiometricPrompt | App lock (fingerprint/face/PIN) |
-
----
-
-## Security
-
-Tenaza takes security seriously. Your gateway credentials and agent data stay on your device.
-
-| Aspect | Implementation |
-|--------|---------------|
-| Device authentication | Ed25519 keypair generated on-device, public key registered with gateway |
-| Credential storage | Encrypted with Google Tink via Jetpack DataStore |
-| Transport | TLS enforced for all remote (non-localhost) connections |
-| Biometric lock | Optional fingerprint, face, or device PIN via AndroidX BiometricPrompt |
-| Token hygiene | Auth tokens excluded from logs, crash reports, and backups |
-| Network policy | Cleartext traffic blocked by default on Android 9+ |
-
----
-
-## Contributing
-
-Contributions are welcome! Here's how to get started:
-
-1. **Fork** the repository.
-2. **Create a branch** for your feature or fix: `git checkout -b feature/my-change`
-3. **Make your changes** and ensure the project builds: `./gradlew assembleDebug`
-4. **Submit a Pull Request** with a clear description of what changed and why.
-
-### Guidelines
-
-- Follow existing code style (Kotlin conventions, Compose best practices).
-- Write meaningful commit messages.
-- Keep PRs focused — one feature or fix per PR.
-- Do not commit secrets, tokens, or personal data.
-
-### Reporting Issues
-
-Open an issue on [GitHub Issues](https://github.com/irishtinian/tenaza/issues) with:
-- Device model and Android version
-- Steps to reproduce
-- Expected vs. actual behavior
-- Logs (with tokens/URLs redacted)
+See [QA_CHECKLIST_v0.2.0.md](QA_CHECKLIST_v0.2.0.md) for the full 3-layer test architecture and physical device verification results.
 
 ---
 
 ## License
 
-```
-Copyright 2026 Tenaza Contributors
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-```
-
----
-
-## Credits
-
-- **[OpenClaw](https://github.com/openclaw)** — The multi-agent AI framework that Tenaza controls
-- **[Jetpack Compose](https://developer.android.com/jetpack/compose)** — Modern Android UI toolkit
-- **[OkHttp](https://square.github.io/okhttp/)** — HTTP and WebSocket client
-- **[Koin](https://insert-koin.io/)** — Lightweight dependency injection for Kotlin
-- **[BouncyCastle](https://www.bouncycastle.org/)** — Cryptography library (Ed25519)
-- **[Google Tink](https://developers.google.com/tink)** — Secure encryption primitives
-- **[ML Kit](https://developers.google.com/ml-kit)** — On-device barcode scanning
-
----
-
-*Tenaza is not affiliated with or endorsed by Anthropic, Google, or OpenAI.*
+Licensed under the [Apache License 2.0](LICENSE).
