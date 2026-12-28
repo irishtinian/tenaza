@@ -638,7 +638,7 @@ private fun ArenaInputBar(
             IconButton(onClick = onAbort) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Abortar todo",
+                    contentDescription = "Abort all",
                     tint = MaterialTheme.colorScheme.error
                 )
             }
@@ -654,11 +654,12 @@ private fun ArenaInputBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "Enviar a todos",
+                    contentDescription = "Send to Arena",
                     tint = if (text.isNotBlank()) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
         }
     }
 }
