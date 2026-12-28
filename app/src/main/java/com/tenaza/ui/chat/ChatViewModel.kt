@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tenaza.data.remote.GatewayRpcClient
 import com.tenaza.data.remote.loadAgentsFromGateway
+import com.tenaza.data.remote.ws.ConnectionState
 import com.tenaza.data.remote.ws.GatewayFrame
 import com.tenaza.data.repository.ConnectionRepository
 import com.tenaza.domain.model.ChatMessage
@@ -56,7 +57,18 @@ class ChatViewModel(
 
     init {
         loadAgents()
+        observeConnection()
         collectChatEvents()
+    }
+
+    private fun observeConnection() {
+        viewModelScope.launch {
+            connectionRepository.connectionState.collect { state ->
+                if (state is ConnectionState.Connected && _agents.value.isEmpty()) {
+                    loadAgents()
+                }
+            }
+        }
     }
 
     private fun loadAgents() {
@@ -109,15 +121,29 @@ class ChatViewModel(
     }
 
     /**
-     * Extrae el texto del mensaje de un evento chat.
-     * Formato: payload.message.content[0].text
+     * Extrae todos los bloques de texto de un mensaje (soporta respuestas con bloques thinking/toolCall previos).
      */
+    private fun extractTextFromContent(content: kotlinx.serialization.json.JsonArray?): String? {
+        if (content == null) return null
+        val parts = content.mapNotNull { block ->
+            try {
+                val obj = block.jsonObject
+                val type = obj["type"]?.jsonPrimitive?.content
+                if (type == null || type == "text" || type == "output_text") {
+                    obj["text"]?.jsonPrimitive?.content
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }.filter { it.isNotEmpty() }
+        return if (parts.isEmpty()) null else parts.joinToString("\n")
+    }
+
     private fun extractMessageText(payload: kotlinx.serialization.json.JsonObject): String? {
         return try {
-            payload["message"]?.jsonObject
-                ?.get("content")?.jsonArray
-                ?.firstOrNull()?.jsonObject
-                ?.get("text")?.jsonPrimitive?.content
+            extractTextFromContent(payload["message"]?.jsonObject?.get("content")?.jsonArray)
         } catch (_: Exception) {
             null
         }
@@ -264,11 +290,8 @@ class ChatViewModel(
                 // Solo mostrar mensajes de usuario y asistente
                 if (role != "user" && role != "assistant") return@mapNotNull null
 
-                // Extraer texto del contenido: content[0].text
                 val text = try {
-                    msg["content"]?.jsonArray
-                        ?.firstOrNull()?.jsonObject
-                        ?.get("text")?.jsonPrimitive?.content
+                    extractTextFromContent(msg["content"]?.jsonArray)
                 } catch (_: Exception) {
                     null
                 } ?: return@mapNotNull null

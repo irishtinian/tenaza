@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tenaza.data.remote.GatewayRpcClient
 import com.tenaza.data.remote.loadAgentsFromGateway
+import com.tenaza.data.remote.ws.ConnectionState
 import com.tenaza.data.remote.ws.GatewayFrame
+import java.util.concurrent.ConcurrentHashMap
 import com.tenaza.data.repository.ConnectionRepository
 import com.tenaza.domain.model.ArenaMessage
 import com.tenaza.domain.model.ArenaParticipant
@@ -55,12 +57,23 @@ class ArenaViewModel(
     private val _isSettingUp = MutableStateFlow(true)
     val isSettingUp: StateFlow<Boolean> = _isSettingUp.asStateFlow()
 
-    // Mapa de sessionKey -> messageId del placeholder de streaming activo
-    private val activeStreamingMessages = mutableMapOf<String, String>()
+    // Mapa thread-safe de sessionKey -> messageId del placeholder de streaming activo
+    private val activeStreamingMessages = ConcurrentHashMap<String, String>()
 
     init {
         loadAgents()
+        observeConnection()
         collectChatEvents()
+    }
+
+    private fun observeConnection() {
+        viewModelScope.launch {
+            connectionRepository.connectionState.collect { state ->
+                if (state is ConnectionState.Connected && _availableAgents.value.isEmpty()) {
+                    loadAgents()
+                }
+            }
+        }
     }
 
     /** Carga la lista de agentes disponibles del gateway */
@@ -121,13 +134,20 @@ class ArenaViewModel(
         }
     }
 
-    /** Extrae texto de payload.message.content[0].text */
+    /** Extrae todos los bloques de texto de payload.message.content (omite thinking/toolCall) */
     private fun extractMessageText(payload: kotlinx.serialization.json.JsonObject): String? {
         return try {
-            payload["message"]?.jsonObject
-                ?.get("content")?.jsonArray
-                ?.firstOrNull()?.jsonObject
-                ?.get("text")?.jsonPrimitive?.content
+            val content = payload["message"]?.jsonObject?.get("content")?.jsonArray ?: return null
+            val parts = content.mapNotNull { block ->
+                val obj = block.jsonObject
+                val type = obj["type"]?.jsonPrimitive?.content
+                if (type == null || type == "text" || type == "output_text") {
+                    obj["text"]?.jsonPrimitive?.content
+                } else {
+                    null
+                }
+            }.filter { it.isNotEmpty() }
+            if (parts.isEmpty()) null else parts.joinToString("\n")
         } catch (_: Exception) {
             null
         }
@@ -179,9 +199,14 @@ class ArenaViewModel(
                     }
                 }.awaitAll()
 
+                val activeCount = results.count { it.sessionKey != null }
                 _participants.value = results
-                _isSettingUp.value = false
-                Log.d(TAG, "Arena iniciada con ${results.count { it.sessionKey != null }} sesiones activas")
+                if (activeCount > 0) {
+                    _isSettingUp.value = false
+                    Log.d(TAG, "Arena iniciada con $activeCount sesiones activas")
+                } else {
+                    Log.w(TAG, "No se pudo crear ninguna sesión para Arena; permaneciendo en setup")
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Error iniciando arena: ${e.message}")
             }

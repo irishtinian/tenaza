@@ -36,9 +36,10 @@ class ApprovalReceiver : BroadcastReceiver(), KoinComponent {
             return
         }
 
+        // Protocolo OpenClaw v4: exec.approval.resolve espera allow-once | allow-always | deny
         val decision = when (intent.action) {
-            ACTION_APPROVE -> "approve"
-            ACTION_REJECT -> "reject"
+            ACTION_APPROVE -> "allow-once"
+            ACTION_REJECT -> "deny"
             else -> {
                 Log.w(TAG, "Acción desconocida: ${intent.action}")
                 return
@@ -59,7 +60,7 @@ class ApprovalReceiver : BroadcastReceiver(), KoinComponent {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val params = buildJsonObject {
-                    put("requestId", approvalId)
+                    put("id", approvalId)
                     put("decision", decision)
                 }
                 val response = rpcClient.request(

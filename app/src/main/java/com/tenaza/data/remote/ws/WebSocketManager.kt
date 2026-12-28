@@ -14,8 +14,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,6 +52,10 @@ class WebSocketManager(
     // Versión del gateway extraída del handshake (payload.server.version)
     private val _gatewayVersion = MutableStateFlow<String?>(null)
     val gatewayVersion: StateFlow<String?> = _gatewayVersion
+
+    // Protocolo negociado (3 o 4)
+    private val _negotiatedProtocol = MutableStateFlow<Int?>(null)
+    val negotiatedProtocol: StateFlow<Int?> = _negotiatedProtocol
 
     private val _frames = MutableSharedFlow<GatewayFrame>(replay = 0, extraBufferCapacity = 64)
     val frames: SharedFlow<GatewayFrame> = _frames
@@ -151,11 +157,12 @@ class WebSocketManager(
         when (frame) {
             is GatewayFrame.Event -> {
                 if (frame.event == "connect.challenge") {
-                    val nonce = frame.payload?.jsonObject
-                        ?.get("nonce")?.jsonPrimitive?.content
+                    val payloadObj = frame.payload?.jsonObject
+                    val nonce = payloadObj?.get("nonce")?.jsonPrimitive?.content
+                    val challengeTs = payloadObj?.get("ts")?.jsonPrimitive?.longOrNull
                     if (nonce != null) {
-                        Log.w(TAG, "Challenge recibido, enviando connect con device auth...")
-                        sendConnectRequest(nonce)
+                        Log.w(TAG, "Challenge recibido (ts=$challengeTs), enviando connect v4 con device auth...")
+                        sendConnectRequest(nonce, challengeTs)
                     } else {
                         Log.w(TAG, "Challenge sin nonce")
                         _connectionState.value = ConnectionState.Error("Invalid challenge from gateway")
@@ -174,8 +181,13 @@ class WebSocketManager(
                             ?.get("server")?.jsonObject
                             ?.get("version")?.jsonPrimitive?.content
                     } catch (_: Exception) { null }
+                    val protocol = try {
+                        frame.payload?.jsonObject
+                            ?.get("protocol")?.jsonPrimitive?.intOrNull
+                    } catch (_: Exception) { null }
                     _gatewayVersion.value = serverVersion
-                    Log.w(TAG, "Gateway version: $serverVersion")
+                    _negotiatedProtocol.value = protocol
+                    Log.w(TAG, "Gateway version: $serverVersion (protocol=$protocol)")
 
                     _connectionState.value = ConnectionState.Connected
                     Log.w(TAG, "Handshake completado — Connected con scopes")
@@ -192,10 +204,11 @@ class WebSocketManager(
         }
     }
 
-    private fun sendConnectRequest(nonce: String) {
+    private fun sendConnectRequest(nonce: String, challengeTs: Long? = null) {
         val params = connectParams ?: return
 
-        val signedAtMs = System.currentTimeMillis()
+        // Protocolo v4: usar el ts del challenge cuando está presente evita fallos por desfase de reloj
+        val signedAtMs = challengeTs?.takeIf { it > 0L } ?: System.currentTimeMillis()
         val signaturePayload = params.buildSignaturePayload(nonce, signedAtMs)
         val signature = try {
             params.signFunc?.invoke(signaturePayload.toByteArray(Charsets.UTF_8))
@@ -210,7 +223,7 @@ class WebSocketManager(
             method = "connect",
             params = buildJsonObject {
                 put("minProtocol", 3)
-                put("maxProtocol", 3)
+                put("maxProtocol", 4)
                 put("role", "operator")
                 put("scopes", buildJsonArray {
                     params.scopes.forEach { add(JsonPrimitive(it)) }

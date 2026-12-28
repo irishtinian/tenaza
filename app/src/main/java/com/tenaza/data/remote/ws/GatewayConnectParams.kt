@@ -10,7 +10,7 @@ data class GatewayConnectParams(
     val publicKeyBase64: String,
     val platform: String = "android",
     val deviceFamily: String = "",
-    val clientVersion: String = "0.1.0",
+    val clientVersion: String = "0.2.0",
     val scopes: List<String> = listOf(
         "operator.admin",
         "operator.read",

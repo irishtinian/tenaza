@@ -57,7 +57,9 @@ class CronViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             try {
-                val response = rpcClient.request("cron.list")
+                val response = rpcClient.request("cron.list", buildJsonObject {
+                    put("includeDisabled", true)
+                })
                 if (!response.ok) {
                     val msg = response.error?.message ?: "Error desconocido en cron.list"
                     Log.w(TAG, "cron.list failed: $msg")
@@ -144,7 +146,9 @@ class CronViewModel(
             try {
                 val response = rpcClient.request("cron.update", buildJsonObject {
                     put("id", jobId)
-                    put("enabled", enabled)
+                    put("patch", buildJsonObject {
+                        put("enabled", enabled)
+                    })
                 })
 
                 if (response.ok) {

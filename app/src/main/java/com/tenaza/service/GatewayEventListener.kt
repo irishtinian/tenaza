@@ -97,6 +97,7 @@ class GatewayEventListener(
 
         try {
             when (event.event) {
+                "exec.approval.requested" -> handleExecApprovalRequested(event)
                 "agent" -> handleAgentEvent(event)
                 "health" -> handleHealthEvent(event)
                 "cron" -> handleCronEvent(event)
@@ -110,7 +111,33 @@ class GatewayEventListener(
     }
 
     /**
-     * Maneja eventos de agente. Busca fase exec-approval para solicitar aprobación.
+     * Maneja eventos nativos v4 exec.approval.requested del gateway.
+     */
+    private fun handleExecApprovalRequested(event: GatewayFrame.Event) {
+        val payload = event.payload?.jsonObject ?: return
+        val approvalId = (payload["id"] as? JsonPrimitive)?.content
+            ?: (payload["requestId"] as? JsonPrimitive)?.content
+            ?: return
+        val requestObj = payload["request"]?.jsonObject
+        val agentId = (requestObj?.get("agentId") as? JsonPrimitive)?.content
+            ?: (payload["agentId"] as? JsonPrimitive)?.content
+            ?: "agent"
+        val command = (requestObj?.get("command") as? JsonPrimitive)?.content
+            ?: (requestObj?.get("description") as? JsonPrimitive)?.content
+            ?: (payload["command"] as? JsonPrimitive)?.content
+            ?: "Exec approval requested"
+
+        Log.d(TAG, "Exec approval v4 solicitado: agent=$agentId, id=$approvalId")
+        NotificationHelper.showApprovalNotification(
+            context = context,
+            title = "Approval: $agentId",
+            message = command,
+            approvalId = approvalId
+        )
+    }
+
+    /**
+     * Maneja eventos de agente (compatibilidad legacy exec-approval).
      */
     private fun handleAgentEvent(event: GatewayFrame.Event) {
         val payload = event.payload?.jsonObject ?: return
