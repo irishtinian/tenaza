@@ -89,20 +89,17 @@ fun ChatScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = currentAgent?.agentName ?: "Selecciona un agente",
+                        text = currentAgent?.agentName ?: "Chat",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
                     if (currentAgent != null) {
-                        IconButton(onClick = {
-                            // Volver al selector de agentes
-                            viewModel.selectAgent("", "")
-                        }) {
+                        IconButton(onClick = { viewModel.clearAgent() }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver"
+                                contentDescription = "Back"
                             )
                         }
                     }
@@ -132,7 +129,7 @@ fun ChatScreen(
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Abrir Arena (chat grupal)")
+                    Text("Open Multi-Agent Arena")
                 }
 
                 AgentPickerSheet(

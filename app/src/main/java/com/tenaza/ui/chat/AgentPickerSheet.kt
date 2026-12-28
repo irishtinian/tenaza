@@ -38,15 +38,15 @@ fun AgentPickerSheet(
             .padding(16.dp)
     ) {
         Text(
-            text = "Selecciona un agente",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface
+            text = "Choose an agent",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (agents.isEmpty()) {
             Text(
-                text = "No hay agentes disponibles",
+                text = "No agents available",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

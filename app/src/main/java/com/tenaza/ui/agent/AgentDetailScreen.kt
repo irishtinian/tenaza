@@ -173,7 +173,7 @@ fun AgentDetailScreen(
 
                     // Sección de archivos
                     if (files.isNotEmpty()) {
-                        item { SectionTitle("Archivos del workspace") }
+                        item { SectionTitle("Workspace files") }
                         items(files, key = { it.path }) { file ->
                             FileItem(
                                 file = file,
@@ -184,7 +184,7 @@ fun AgentDetailScreen(
 
                     // Sección de sesiones recientes
                     if (sessions.isNotEmpty()) {
-                        item { SectionTitle("Sesiones recientes") }
+                        item { SectionTitle("Recent sessions") }
                         items(sessions, key = { it.key }) { session ->
                             SessionItem(session)
                         }
@@ -225,8 +225,8 @@ private fun AgentInfoCard(config: AgentConfig) {
             // Modelo
             InfoRow(
                 icon = { Icon(Icons.Default.SmartToy, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                label = "Modelo",
-                value = config.model.ifEmpty { "No especificado" }
+                label = "Model",
+                value = config.model.ifEmpty { "Not specified" }
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -235,7 +235,7 @@ private fun AgentInfoCard(config: AgentConfig) {
             InfoRow(
                 icon = { Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 label = "Heartbeat",
-                value = config.heartbeatEvery ?: "No configurado"
+                value = config.heartbeatEvery ?: "Not configured"
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -244,7 +244,7 @@ private fun AgentInfoCard(config: AgentConfig) {
             InfoRow(
                 icon = { Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 label = "Workspace",
-                value = config.workspace ?: "No especificado"
+                value = config.workspace ?: "Not specified"
             )
         }
     }

@@ -80,10 +80,7 @@ suspend fun loadAgentDetailsFromGateway(rpcClient: GatewayRpcClient): List<Gatew
                 ?.get("heartbeat")?.jsonObject
                 ?.get("every")?.jsonPrimitive?.content
 
-            val cfgList = agentsCfg?.get("list") as? JsonArray
-            cfgList?.forEach { element ->
-                val obj = element.jsonObject
-                val id = (obj["id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: return@forEach
+            fun mergeAgentConfig(id: String, obj: JsonObject) {
                 val existing = byId[id]
                 val identityObj = obj["identity"] as? JsonObject
 
@@ -94,7 +91,7 @@ suspend fun loadAgentDetailsFromGateway(rpcClient: GatewayRpcClient): List<Gatew
                     ?: (identityObj?.get("emoji") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
                 val (cfgModel, cfgFallbacks) = parseModelField(obj["model"])
                 val cfgWorkspace = (obj["workspace"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
-                val cfgHeartbeat = obj["heartbeat"]?.jsonObject
+                val cfgHeartbeat = (obj["heartbeat"] as? JsonObject)
                     ?.get("every")?.jsonPrimitive?.content
                     ?: defaultHeartbeat
 
@@ -107,6 +104,21 @@ suspend fun loadAgentDetailsFromGateway(rpcClient: GatewayRpcClient): List<Gatew
                     workspace = cfgWorkspace ?: existing?.workspace,
                     heartbeatEvery = cfgHeartbeat ?: existing?.heartbeatEvery
                 )
+            }
+
+            // OpenClaw 2026.12+: agents.entries (mapa keyed por agentId)
+            val cfgEntries = agentsCfg?.get("entries") as? JsonObject
+            cfgEntries?.forEach { (id, value) ->
+                val obj = value as? JsonObject ?: return@forEach
+                if (id.isNotBlank()) mergeAgentConfig(id, obj)
+            }
+
+            // Compatibilidad OpenClaw legacy: agents.list (array)
+            val cfgList = agentsCfg?.get("list") as? JsonArray
+            cfgList?.forEach { element ->
+                val obj = element as? JsonObject ?: return@forEach
+                val id = (obj["id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: return@forEach
+                mergeAgentConfig(id, obj)
             }
         }
     } catch (e: Exception) {
